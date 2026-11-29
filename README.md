@@ -68,4 +68,16 @@ python3 -c 'import json,sys; print(json.dumps({"name":"验收回导台账","csv"
 6. 08:45，使用查阅账号下载 `GET /api/runs/{run_id}/export/items` 与 `/export/metrics`。写入请求和私有读取需要 `Authorization: Bearer <access_token>`。
 7. 08:50，负责人在 `GET /api/audit` 核对导入、排队、执行、完成及复核状态。
 
-状态和角色集中在 `backend/src/constants/workflow.py`，由 API schema、服务和数据表引用。项目模型在 `backend/src/domain`，依次包含数据契约、演示采样、行校验、拟合、评估和业务决策。项目首次在容器数据库运行时由 `backend/migrations/bootstrap.py` 建表。用 `docker compose down` 停止，演示验收完成后可用 `docker compose down -v --remove-orphans` 移除演示卷。
+状态和角色集中在 `backend/src/constants/workflow.py`，由 API schema、服务和数据表引用。项目模型在 `backend/src/domain`，依次包含数据契约、演示采样、行校验、工地别名、拟合、评估和业务决策。项目首次在容器数据库运行时由 `backend/migrations/bootstrap.py` 建表。用 `docker compose down` 停止，演示验收完成后可用 `docker compose down -v --remove-orphans` 移除演示卷。
+
+## 工地编号更正（别名合并）
+
+同一工地在不同台账里可能换过编号，直接改原始行会让训练和留出混在一起。系统不改写原始记录，而是把编号之间的串联关系单独保存在 `site_corrections`，分析时按当前生效串联把多个编号视为同一规范工地，原始台账行始终照存。
+
+- 串联可追加、可撤销：`POST /api/datasets/{id}/corrections` 建立两个编号的串联，串联具有传递性（A-B、B-C 后三者同属一组）；`POST /api/datasets/{id}/corrections/{cid}/revoke` 撤销单条串联，其余串联继续生效，原始记录不受影响。
+- 留出按整工地处理：一个规范工地内只要有编号原本属于 `holdout`，整组历史批次都退出训练；Huber 与 OLS 在同一份缩小后的训练矩阵上重算，并仍按原留出批次评分。待备料批次没有实耗，始终留在 `pending`，只按规范工地重新汇总采购。
+- 名单指纹与失效：每次运行记录计算时的有效名单指纹（`roster_fingerprint`）。更正或撤销使训练名单变化（train/holdout 归属翻转，或待备料采购分组变化）时，指纹不一致的旧运行标记 `stale`，旧分数照存、原签核置为失效；必须按当前名单重算并重新获批，viewer 才能恢复正式导出。纯训练工地之间的合并不改变训练矩阵，指纹不变，未受影响的报告照常导出。
+- 撤销更正也改变名单，相关运行同样需要重算重签；签核失效是黏着的，即使撤销后指纹回到原值，原签核也不会自动复活。
+- 并发防护：worker 写回结果时会再次比对当前名单，计算期间被更正的运行即使晚完成也会被标记过期；负责人提交签核的瞬间再核对一次名单，过期结果一律拒绝签发（409）。
+
+更正接口需要分析员或负责人权限，`GET /api/datasets/{id}/corrections` 与 `/corrections/groups` 供任何登录账号查看串联记录、规范工地分组和当前指纹。

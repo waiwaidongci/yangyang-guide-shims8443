@@ -19,6 +19,10 @@ class RunInfo(BaseModel):
     status: RunStatus
     settings: dict
     decision: str | None
+    roster_fingerprint: str | None = None
+    stale: bool = False
+    correction_ids: list = Field(default_factory=list)
+    review_invalidated: bool = False
 
 
 class ReviewCreate(BaseModel):
@@ -30,3 +34,5 @@ class ReviewCreate(BaseModel):
 class ReviewInfo(ReviewCreate):
     run_id: int
     created_at: str
+    invalidated_at: str | None = None
+    invalidated_reason: str | None = None

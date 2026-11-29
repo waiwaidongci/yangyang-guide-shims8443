@@ -16,3 +16,7 @@ class Run(Base):
     settings: Mapped[dict] = mapped_column(JSON)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(Text)
+    # 本次计算所依据的更正与有效名单指纹；与当前台账指纹不一致即为过期结果。
+    correction_ids: Mapped[list] = mapped_column(JSON, default=list)
+    roster_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    stale: Mapped[bool] = mapped_column(default=False)
